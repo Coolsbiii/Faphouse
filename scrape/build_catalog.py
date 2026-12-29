@@ -419,31 +419,66 @@ MAX_DREDD_PAGES = 20
 
 
 def fetch_dredd():
+    """Official Dredd XXX full scenes: fullporner's DREDD tag (305+) + porntrex's Dredd model page (27)."""
     out = []
     seen = set()
-    sources = [
-        ("search:dredd", "https://www.porntrex.com/search/dredd/"),
-        ("tag:dredd", "https://www.porntrex.com/tags/dredd/"),
-    ]
-    for label, base in sources:
-        for page in range(1, MAX_DREDD_PAGES + 1):
-            url = base + (f"{page}/" if page > 1 else "")
-            body = http_get(url)
-            if not body:
-                break
-            items = parse_porntrex_listing(body)
-            fresh = [it for it in items if it["id"] not in seen and "dredd" in it["title"].lower()]
-            for it in fresh:
-                seen.add(it["id"])
-                it["source"] = "porntrex"
-                it["play"] = {"kind": "iframe", "url": f"https://www.porntrex.com/embed/{it['id']}", "page": it["url"]}
-                it["dredd"] = True
-                it["models"] = ["Dredd"]
-                out.append(it)
-            print(f"dredd {label} page {page}: {len(items)} items ({len(fresh)} kept, total {len(out)})", flush=True)
-            report(f"dredd {label} page {page}: {len(items)} items, {len(fresh)} kept")
-            if not items or not fresh:
-                break
+
+    # fullporner: DREDD-tagged scenes with stable player iframes (same resolver as the FapHouse crawl).
+    listed = []
+    for page in range(1, MAX_DREDD_PAGES + 1):
+        url = "https://fullporner.com/search?q=dredd" + (f"&p={page}" if page > 1 else "")
+        body = http_get(url)
+        if not body:
+            break
+        items = parse_fullporner_listing(body)
+        items = [it for it in items if "dredd" in (it.get("tag", "") + " " + it["title"]).lower()]
+        fresh = [it for it in items if it["id"] not in seen]
+        for it in fresh:
+            seen.add(it["id"])
+            listed.append(it)
+        print(f"dredd fullporner page {page}: {len(items)} items ({len(fresh)} new, total {len(listed)})", flush=True)
+        report(f"dredd fullporner page {page}: {len(items)} items, {len(fresh)} new")
+        if not items or not fresh:
+            break
+    keep = [it for it in listed if it["dur"] >= MIN_FULL_SEC]
+    players = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+        futs = {ex.submit(fullporner_player, it["id"]): it["id"] for it in keep}
+        for fut in concurrent.futures.as_completed(futs):
+            wid = futs[fut]
+            try:
+                players[wid] = fut.result()
+            except Exception as e:
+                print(f"  ! dredd fullporner player {wid}: {e}", flush=True)
+    for it in keep:
+        p = players.get(it["id"], "")
+        if not p:
+            continue
+        it["source"] = "fullporner"
+        it["play"] = {"kind": "iframe", "url": p, "page": it["url"]}
+        it["dredd"] = True
+        it["models"] = ["Dredd"]
+        out.append(it)
+
+    # porntrex: the Dredd model page, embeds only.
+    for page in range(1, MAX_DREDD_PAGES + 1):
+        url = "https://www.porntrex.com/models/dredd/" + (f"{page}/" if page > 1 else "")
+        body = http_get(url)
+        if not body:
+            break
+        items = parse_porntrex_listing(body)
+        fresh = [it for it in items if it["id"] not in seen]
+        for it in fresh:
+            seen.add(it["id"])
+            it["source"] = "porntrex"
+            it["play"] = {"kind": "iframe", "url": f"https://www.porntrex.com/embed/{it['id']}", "page": it["url"]}
+            it["dredd"] = True
+            it["models"] = ["Dredd"]
+            out.append(it)
+        print(f"dredd porntrex page {page}: {len(items)} items ({len(fresh)} new, total {len(out)})", flush=True)
+        report(f"dredd porntrex page {page}: {len(items)} items, {len(fresh)} new")
+        if not items or not fresh:
+            break
     print(f"dredd: {len(out)} Dredd XXX scenes", flush=True)
     return out
 
