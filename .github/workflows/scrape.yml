@@ -22,10 +22,46 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      # Recover the 198 Originals metadata from an earlier catalogue commit when the
+      # cache file is not in the tree yet (faphouse.com intermittently returns 0 items
+      # to GitHub runners; the crawler falls back to data/originals.json).
+      - name: Seed originals cache from history
+        run: |
+          if [ -s data/originals.json ]; then
+            echo "originals cache present"
+            exit 0
+          fi
+          python - <<'PY'
+          import json, subprocess
+          revs = subprocess.check_output(["git", "rev-list", "HEAD"]).decode().split()
+          best = []
+          for rev in revs:
+              try:
+                  blob = subprocess.check_output(
+                      ["git", "show", f"{rev}:data/scenes.json"], stderr=subprocess.DEVNULL)
+              except subprocess.CalledProcessError:
+                  continue
+              try:
+                  d = json.loads(blob)
+              except Exception:
+                  continue
+              orig = d.get("originals") or []
+              if isinstance(orig, list) and len(orig) > len(best):
+                  best = orig
+              if len(best) >= 190:
+                  break
+          if best:
+              with open("data/originals.json", "w", encoding="utf-8") as f:
+                  json.dump(best, f, ensure_ascii=False, separators=(",", ":"))
+              print("seeded originals cache:", len(best))
+          PY
 
       - name: Crawl Faphouse sources
         run: python scrape/build_catalog.py
@@ -34,6 +70,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/scenes.json data/scrape-report.txt
+          git add data/
           git diff --cached --quiet || git commit -m "catalog: refresh $(date -u +%Y-%m-%dT%H:%MZ)"
           git push

@@ -27,6 +27,11 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DATA = os.path.join(ROOT, "data")
+# Originals list kept beside the catalogue: faphouse.com geo-blocks / A-B tests the CI
+# runner, so a failed live fetch falls back to the last good 198-scene list instead of
+# zeroing every Originals match (run 3 wrote originalsTotal 0 that way).
+ORIGINALS_CACHE = os.path.join(DATA, "originals.json")
+MIN_LIVE_ORIGINALS = 100
 
 # A complete scene under this is a clip/trailer and never ships.
 MIN_FULL_SEC = 20 * 60
@@ -153,6 +158,32 @@ def slug_tokens(title):
 
 
 # --------------------------------------------------------------------------- originals
+
+def load_originals_cache():
+    """Last committed Originals list; [] when missing or unreadable."""
+    try:
+        with open(ORIGINALS_CACHE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [o for o in data if isinstance(o, dict) and o.get("id") and o.get("title")]
+
+
+def save_originals_cache(originals):
+    os.makedirs(DATA, exist_ok=True)
+    with open(ORIGINALS_CACHE, "w", encoding="utf-8") as f:
+        json.dump(originals, f, ensure_ascii=False, separators=(",", ":"))
+
+
+def merge_originals(live, cached):
+    """Live list wins per id; cached entries fill whatever the live fetch missed."""
+    if len(live) >= MIN_LIVE_ORIGINALS or not cached:
+        return live or cached
+    by_id = {o["id"]: o for o in cached}
+    for o in live:
+        by_id[o["id"]] = o
+    return list(by_id.values())
+
 
 def fetch_originals():
     out = []
@@ -486,7 +517,19 @@ def dedupe(scenes):
 def main():
     os.makedirs(DATA, exist_ok=True)
     print("== originals ==", flush=True)
-    originals = fetch_originals()
+    try:
+        live_originals = fetch_originals()
+    except Exception as e:
+        print(f"  ! originals failed: {e}", flush=True)
+        live_originals = []
+    cached_originals = load_originals_cache()
+    originals = merge_originals(live_originals, cached_originals)
+    if len(live_originals) < MIN_LIVE_ORIGINALS:
+        print(f"  ! live originals fetch returned {len(live_originals)}; using cached list ({len(originals)})", flush=True)
+        report(f"originals: live fetch {len(live_originals)}, cache {len(cached_originals)} -> using {len(originals)}")
+    if originals:
+        save_originals_cache(originals)
+    print(f"originals: {len(originals)}", flush=True)
     print("== porntrex ==", flush=True)
     try:
         porntrex = fetch_porntrex()
