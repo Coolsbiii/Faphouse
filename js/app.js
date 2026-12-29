@@ -48,6 +48,7 @@
     return ((p[0] || "?")[0] + (p[1] ? p[1][0] : "")).toUpperCase();
   }
   function pretty(slug) {
+    if (slug === "dredd-xxx") return "Dredd XXX";
     return String(slug || "").replace(/-/g, " ").replace(/\b\w/g, function (m) { return m.toUpperCase(); });
   }
 
@@ -143,6 +144,7 @@
       ["#/c/milf", "MILF"],
       ["#/c/anal", "Anal"],
       ["#/c/teen", "Teen"],
+      ["#/c/dredd-xxx", "Dredd XXX"],
       ["#/longest", "Longest"]
     ];
     var active = state.onlyOriginals ? "FapHouse Originals" : state.sort === "longest" ? "Longest" : "";

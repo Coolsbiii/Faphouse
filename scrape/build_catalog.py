@@ -412,6 +412,42 @@ def fetch_noodle():
     return out
 
 
+# --------------------------------------------------------------------------- dredd xxx
+
+# Official Dredd XXX full scenes mirrored on porntrex, surfaced as the site's Dredd channel.
+MAX_DREDD_PAGES = 20
+
+
+def fetch_dredd():
+    out = []
+    seen = set()
+    sources = [
+        ("search:dredd", "https://www.porntrex.com/search/dredd/"),
+        ("tag:dredd", "https://www.porntrex.com/tags/dredd/"),
+    ]
+    for label, base in sources:
+        for page in range(1, MAX_DREDD_PAGES + 1):
+            url = base + (f"{page}/" if page > 1 else "")
+            body = http_get(url)
+            if not body:
+                break
+            items = parse_porntrex_listing(body)
+            fresh = [it for it in items if it["id"] not in seen and "dredd" in it["title"].lower()]
+            for it in fresh:
+                seen.add(it["id"])
+                it["source"] = "porntrex"
+                it["play"] = {"kind": "iframe", "url": f"https://www.porntrex.com/embed/{it['id']}", "page": it["url"]}
+                it["dredd"] = True
+                it["models"] = ["Dredd"]
+                out.append(it)
+            print(f"dredd {label} page {page}: {len(items)} items ({len(fresh)} kept, total {len(out)})", flush=True)
+            report(f"dredd {label} page {page}: {len(items)} items, {len(fresh)} kept")
+            if not items or not fresh:
+                break
+    print(f"dredd: {len(out)} Dredd XXX scenes", flush=True)
+    return out
+
+
 # --------------------------------------------------------------------------- sxyprn (metadata)
 
 def fetch_sxyprn():
@@ -565,8 +601,14 @@ def main():
     except Exception as e:
         print(f"  ! sxyprn failed: {e}", flush=True)
         sxyprn = []
+    print("== dredd xxx ==", flush=True)
+    try:
+        dredd = fetch_dredd()
+    except Exception as e:
+        print(f"  ! dredd failed: {e}", flush=True)
+        dredd = []
 
-    raw = porntrex + fullporner + noodle
+    raw = porntrex + fullporner + noodle + dredd
     # Floor: complete scenes only; Originals may be shorter if matched later, so keep >=10 min for now.
     raw = [s for s in raw if s["dur"] >= MIN_ORIGINAL_SEC]
     scenes = dedupe(raw)
@@ -621,7 +663,12 @@ def main():
             if s["thumb"].startswith("//"):
                 s["thumb"] = "https:" + s["thumb"]
             s["categories"] = categories_for(s["title"])
-            s["models"] = s.get("models", [])
+            if s.get("dredd"):
+                if "dredd-xxx" not in s["categories"]:
+                    s["categories"].insert(0, "dredd-xxx")
+                s["models"] = ["Dredd"]
+            else:
+                s["models"] = s.get("models", [])
             s.pop("faphouse", None) if not s.get("original") else None
             final.append(s)
     final.sort(key=lambda s: (0 if s.get("original") else 1, -s["dur"]))
@@ -639,6 +686,7 @@ def main():
             "originalsMatched": len(originals) - len(missing),
             "scenes": len(final),
             "bySource": {k: sum(1 for s in final if s["source"] == k) for k in ("porntrex", "fullporner", "noodle")},
+            "dredd": sum(1 for s in final if s.get("dredd")),
             "sourcesSeen": {
                 "porntrex": len(porntrex), "fullporner": len(fullporner),
                 "noodle": len(noodle), "sxyprn": len(sxyprn),
