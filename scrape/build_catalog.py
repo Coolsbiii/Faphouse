@@ -33,8 +33,8 @@ DATA = os.path.join(ROOT, "data")
 ORIGINALS_CACHE = os.path.join(DATA, "originals.json")
 MIN_LIVE_ORIGINALS = 100
 
-# A complete scene under this is a clip/trailer and never ships.
-MIN_FULL_SEC = 20 * 60
+# A complete scene under this is a clip/trailer and never ships (30 min floor per the order).
+MIN_FULL_SEC = 30 * 60
 # Faphouse Originals too short for the floor still ship whole if matched to a full source.
 MIN_ORIGINAL_SEC = 10 * 60
 # Faphouse Originals page count and porntrex search depth guards (bounded crawls).

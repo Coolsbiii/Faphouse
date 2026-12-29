@@ -177,6 +177,13 @@
       '<h1 class="page-h1">Porn Videos in Full Length in HD &amp; 4K</h1>' +
       '<div class="subline">Explore ' + all.length.toLocaleString() + ' full-length videos · ' +
       originals.length + ' FapHouse Originals playable now · every scene plays free and complete</div>';
+    var laneCats = state.cats.filter(function (c) { return /-xxx$/.test(c.slug); });
+    if (laneCats.length) {
+      html += '<div class="pills" style="padding-top:2px">' + laneCats.slice(0, 12).map(function (c) {
+        return '<a class="pill" href="#/c/' + encodeURIComponent(c.slug) + '">' + esc(pretty(c.slug)) +
+          ' <span style="opacity:.6">' + c.count + '</span></a>';
+      }).join("") + '</div>';
+    }
     html += '<h2 class="section-h">FapHouse Originals</h2>';
     html += '<div class="grid">' + originals.slice(0, 8).map(cardHTML).join("") + '</div>';
     html += '<div class="title-row"><h2 class="section-h" style="margin-bottom:0">All Videos</h2>' +
