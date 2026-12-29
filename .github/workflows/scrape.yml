@@ -70,12 +70,17 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/
-          git diff --cached --quiet || git commit -m "catalog: refresh $(date -u +%Y-%m-%dT%H:%MZ)"
-          # Another chat may push while we crawl: rebase on the new head and retry the push.
+          # Another chat may push code while we crawl. Re-base the commit onto origin/main
+          # WITHOUT letting the remote's older data/ win: reset the index to the remote tip
+          # (worktree keeps the crawl we just made) and stage only data/, so our fresh
+          # catalogue is what lands on top of whatever code arrived meanwhile.
           for attempt in 1 2 3; do
-            git pull --rebase --autostash origin main || { git rebase --abort 2>/dev/null || true; git pull --no-rebase -X theirs origin main; }
+            git fetch origin main
+            git reset --mixed origin/main
+            git add data/
+            if git diff --cached --quiet; then echo "catalogue unchanged"; exit 0; fi
+            git commit -m "catalog: refresh $(date -u +%Y-%m-%dT%H:%MZ)"
             git push && exit 0
             sleep 3
           done
-          git push
+          echo "catalogue push failed after 3 attempts"; exit 1
