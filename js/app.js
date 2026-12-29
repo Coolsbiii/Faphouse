@@ -48,7 +48,9 @@
     return ((p[0] || "?")[0] + (p[1] ? p[1][0] : "")).toUpperCase();
   }
   function pretty(slug) {
-    if (slug === "dredd-xxx") return "Dredd XXX";
+    if (/-xxx$/.test(slug || "")) {
+      return String(slug).replace(/-xxx$/, "").replace(/-/g, " ").replace(/\b\w/g, function (m) { return m.toUpperCase(); }) + " XXX";
+    }
     return String(slug || "").replace(/-/g, " ").replace(/\b\w/g, function (m) { return m.toUpperCase(); });
   }
 
@@ -144,9 +146,14 @@
       ["#/c/milf", "MILF"],
       ["#/c/anal", "Anal"],
       ["#/c/teen", "Teen"],
-      ["#/c/dredd-xxx", "Dredd XXX"],
-      ["#/longest", "Longest"]
+      ["#/c/dredd-xxx", "Dredd XXX"]
     ];
+    state.cats.forEach(function (c) {
+      if (/-xxx$/.test(c.slug) && c.slug !== "dredd-xxx" && items.length < 17) {
+        items.push(["#/c/" + encodeURIComponent(c.slug), pretty(c.slug)]);
+      }
+    });
+    items.push(["#/longest", "Longest"]);
     var active = state.onlyOriginals ? "FapHouse Originals" : state.sort === "longest" ? "Longest" : "";
     return '<div class="pills">' + items.map(function (i) {
       var cls = "pill" + (i[1] === active ? " active" : "");
@@ -268,7 +275,7 @@
       '<div class="title-line"><h1>' + esc(s.title) + '</h1><span class="dur">' + fmtDur(s.dur) + '</span></div>' +
       '<div class="model-row"><span class="avatar">' + esc(initials(creator)) + '</span>' +
       '<div><div class="name">' + esc(creator) + '</div>' +
-      '<div class="credit">' + (s.original ? 'FapHouse Originals' : 'FapHouse Video') + ' · ' + fmtLong(s.dur) + '</div></div>' +
+      '<div class="credit">' + (s.lane ? esc(s.lane) + ' · full scene' : (s.original ? 'FapHouse Originals' : 'FapHouse Video') + ' · ' + fmtLong(s.dur)) + '</div></div>' +
       '<span class="pill">' + (s.original ? "Original" : "Full scene") + '</span></div>' +
       '<div class="access-row"><span class="label">Watch this scene in full, free:</span>' +
       '<button class="btn-yellow" id="playBtn" type="button">Play full scene</button>' + fhLink + '</div>' +
@@ -290,7 +297,7 @@
       '<a class="btn btn-gold gold-btn" href="#/originals">Join FapHouse</a>' +
       '<ul class="facts"><li><span>Runtime</span><b>' + fmtDur(s.dur) + '</b></li>' +
       '<li><span>Quality</span><b>Full scene</b></li>' +
-      '<li><span>Collection</span><b>' + (s.original ? 'FapHouse Originals' : 'FapHouse Videos') + '</b></li>' +
+      '<li><span>Collection</span><b>' + (s.lane ? esc(s.lane) + " XXX" : (s.original ? 'FapHouse Originals' : 'FapHouse Videos')) + '</b></li>' +
       '<li><span>Format</span><b>HD streaming</b></li></ul>' +
       '</aside></div>';
     html += '<h2 class="section-h">More videos like this</h2><div class="grid">' + related.map(cardHTML).join("") + '</div>';

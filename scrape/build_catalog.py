@@ -42,6 +42,17 @@ MAX_ORIGINAL_PAGES = 8
 MAX_PORNTRex_PAGES = 60
 MAX_FULLPORNER_PAGES = 30
 MAX_FALLBACK_QUERIES = 240
+# Studio lanes (full-length premium channels surfaced beside FapHouse): listing depth,
+# per-lane scene cap and the runtime/word guards that keep compilations out.
+MAX_LANE_PAGES = 20
+MAX_LANE_ITEMS = 300
+# Anything longer than this outside FapHouse Originals is a compilation / feature pack.
+MAX_COMPILATION_SEC = 150 * 60
+COMPILATION_RE = re.compile(
+    r"\b(?:compilations?|best of|best-of|vol\.?|volume|collection|anthology|mega ?pack|"
+    r"scene ?pack|full movie|full film|the movie|complete series|mashup|top \d+|countdown|mix)\b",
+    re.I,
+)
 
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -98,6 +109,8 @@ STOP = {
     "the", "a", "an", "and", "of", "to", "in", "on", "with", "her", "his", "my", "me",
     "for", "at", "by", "new", "faphouse", "faphousecom", "originals", "original", "com",
     "vol", "part", "full", "hd", "4k", "do", "she", "he", "it", "is", "that", "this",
+    "video", "xxx", "mp4", "fhd", "60f", "60fps", "p2p", "xc", "suscription", "suscrition",
+    "susbcription", "subscription",
 }
 
 
@@ -414,72 +427,129 @@ def fetch_noodle():
 
 # --------------------------------------------------------------------------- dredd xxx
 
-# Official Dredd XXX full scenes mirrored on porntrex, surfaced as the site's Dredd channel.
-MAX_DREDD_PAGES = 20
+# Studio lanes: full-length premium scenes from FapHouse partner channels and big studios,
+# mirrored on fullporner (player iframes) and porntrex (embeds). Each lane becomes a
+# `<slug>-xxx` category and a pill on the site.
+STUDIO_LANES = [
+    {"slug": "dredd-xxx", "name": "Dredd", "fp": ["dredd"], "pt_model": "dredd", "match": ["dredd"]},
+    {"slug": "brazzers-xxx", "name": "Brazzers", "fp": ["brazzers"], "pt": ["brazzers"], "match": ["brazzers"]},
+    {"slug": "reality-kings-xxx", "name": "Reality Kings", "fp": ["reality kings"], "pt": ["reality kings"],
+     "match": ["reality kings", "realitykings", "reality-kings"]},
+    {"slug": "bangbros-xxx", "name": "BangBros", "fp": ["bangbros"], "pt": ["bangbros"], "match": ["bangbros", "bang bros"]},
+    {"slug": "naughty-america-xxx", "name": "Naughty America", "fp": ["naughty america"], "pt": ["naughty america"],
+     "match": ["naughty america", "naughtyamerica"]},
+    {"slug": "adult-time-xxx", "name": "Adult Time", "fp": ["adult time"], "pt": ["adult time"], "match": ["adult time", "adulttime"]},
+    {"slug": "vixen-xxx", "name": "Vixen", "fp": ["vixen"], "pt": ["vixen"], "match": ["vixen"]},
+    {"slug": "tushy-xxx", "name": "Tushy", "fp": ["tushy"], "pt": ["tushy"], "match": ["tushy"]},
+    {"slug": "blacked-xxx", "name": "Blacked", "fp": ["blacked"], "pt": ["blacked"], "match": ["blacked"]},
+    {"slug": "evil-angel-xxx", "name": "Evil Angel", "fp": ["evil angel"], "pt": ["evil angel"], "match": ["evil angel", "evilangel"]},
+    {"slug": "digital-playground-xxx", "name": "Digital Playground", "fp": ["digital playground"], "pt": ["digital playground"],
+     "match": ["digital playground", "digitalplayground"]},
+    {"slug": "mofos-xxx", "name": "Mofos", "fp": ["mofos"], "pt": ["mofos"], "match": ["mofos"]},
+    {"slug": "twistys-xxx", "name": "Twistys", "fp": ["twistys"], "pt": ["twistys"], "match": ["twistys"]},
+    {"slug": "sweet-sinner-xxx", "name": "Sweet Sinner", "fp": ["sweet sinner"], "pt": ["sweet sinner"], "match": ["sweet sinner", "sweetsinner"]},
+    {"slug": "milfed-xxx", "name": "Milfed", "fp": ["milfed"], "pt": ["milfed"], "match": ["milfed"]},
+    {"slug": "only-tarts-xxx", "name": "Only Tarts", "fp": ["only tarts", "onlytarts"], "pt": ["only tarts"],
+     "match": ["only tarts", "onlytarts"]},
+    {"slug": "mature-nl-xxx", "name": "Mature NL", "fp": ["mature nl", "maturenl"], "pt": ["mature nl"],
+     "match": ["mature nl", "maturenl"]},
+    {"slug": "aunt-judys-xxx", "name": "Aunt Judy's XXX", "fp": ["aunt judy"], "pt": ["aunt judy"], "match": ["aunt judy"]},
+]
 
 
-def fetch_dredd():
-    """Official Dredd XXX full scenes: fullporner's DREDD tag (305+) + porntrex's Dredd model page (27)."""
+def lane_matches(text, lane):
+    t = (text or "").lower()
+    return any(m in t for m in lane["match"])
+
+
+def fetch_lane(lane):
+    """One studio lane: fullporner tag search (player iframes) + porntrex search/model (embeds)."""
     out = []
     seen = set()
 
-    # fullporner: DREDD-tagged scenes with stable player iframes (same resolver as the FapHouse crawl).
     listed = []
-    for page in range(1, MAX_DREDD_PAGES + 1):
-        url = "https://fullporner.com/search?q=dredd" + (f"&p={page}" if page > 1 else "")
-        body = http_get(url)
-        if not body:
-            break
-        items = parse_fullporner_listing(body)
-        items = [it for it in items if "dredd" in (it.get("tag", "") + " " + it["title"]).lower()]
-        fresh = [it for it in items if it["id"] not in seen]
-        for it in fresh:
-            seen.add(it["id"])
-            listed.append(it)
-        print(f"dredd fullporner page {page}: {len(items)} items ({len(fresh)} new, total {len(listed)})", flush=True)
-        report(f"dredd fullporner page {page}: {len(items)} items, {len(fresh)} new")
-        if not items or not fresh:
-            break
-    keep = [it for it in listed if it["dur"] >= MIN_FULL_SEC]
+    for query in lane["fp"]:
+        for page in range(1, MAX_LANE_PAGES + 1):
+            url = "https://fullporner.com/search?q=" + urllib.parse.quote(query) + (f"&p={page}" if page > 1 else "")
+            body = http_get(url)
+            if not body:
+                break
+            items = parse_fullporner_listing(body)
+            items = [it for it in items if lane_matches(it.get("tag", "") + " " + it["title"], lane)]
+            fresh = [it for it in items if it["id"] not in seen]
+            for it in fresh:
+                seen.add(it["id"])
+                listed.append(it)
+            if not items or not fresh or len(listed) >= MAX_LANE_ITEMS * 2:
+                break
+    keep = [it for it in listed if it["dur"] >= MIN_FULL_SEC
+            and it["dur"] <= MAX_COMPILATION_SEC and not COMPILATION_RE.search(it["title"])]
+    keep.sort(key=lambda it: -it["dur"])
+    keep = keep[:MAX_LANE_ITEMS]
     players = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
         futs = {ex.submit(fullporner_player, it["id"]): it["id"] for it in keep}
         for fut in concurrent.futures.as_completed(futs):
             wid = futs[fut]
             try:
                 players[wid] = fut.result()
             except Exception as e:
-                print(f"  ! dredd fullporner player {wid}: {e}", flush=True)
+                print(f"  ! lane {lane['slug']} fullporner player {wid}: {e}", flush=True)
     for it in keep:
         p = players.get(it["id"], "")
         if not p:
             continue
         it["source"] = "fullporner"
         it["play"] = {"kind": "iframe", "url": p, "page": it["url"]}
-        it["dredd"] = True
-        it["models"] = ["Dredd"]
+        it["lane"] = lane
         out.append(it)
 
-    # porntrex: the Dredd model page, embeds only.
-    for page in range(1, MAX_DREDD_PAGES + 1):
-        url = "https://www.porntrex.com/models/dredd/" + (f"{page}/" if page > 1 else "")
-        body = http_get(url)
-        if not body:
+    # porntrex: the lane's model page when it has one, else title search.
+    if lane.get("pt_model"):
+        sources = [("model:" + lane["pt_model"], f"https://www.porntrex.com/models/{lane['pt_model']}/")]
+    else:
+        sources = [("search:" + q, "https://www.porntrex.com/search/" + urllib.parse.quote(q) + "/") for q in lane.get("pt", [])]
+    pt_kept = 0
+    for label, base in sources:
+        for page in range(1, MAX_LANE_PAGES + 1):
+            url = base + (f"{page}/" if page > 1 else "")
+            body = http_get(url)
+            if not body:
+                break
+            items = parse_porntrex_listing(body)
+            if not lane.get("pt_model"):
+                items = [it for it in items if lane_matches(it["title"], lane)]
+            fresh = [it for it in items
+                     if it["id"] not in seen
+                     and it["dur"] >= MIN_FULL_SEC and it["dur"] <= MAX_COMPILATION_SEC
+                     and not COMPILATION_RE.search(it["title"])]
+            for it in fresh:
+                seen.add(it["id"])
+                it["source"] = "porntrex"
+                it["play"] = {"kind": "iframe", "url": f"https://www.porntrex.com/embed/{it['id']}", "page": it["url"]}
+                it["lane"] = lane
+                out.append(it)
+                pt_kept += 1
+                if pt_kept >= MAX_LANE_ITEMS:
+                    break
+            if not items or not fresh or pt_kept >= MAX_LANE_ITEMS:
+                break
+        if pt_kept >= MAX_LANE_ITEMS:
             break
-        items = parse_porntrex_listing(body)
-        fresh = [it for it in items if it["id"] not in seen]
-        for it in fresh:
-            seen.add(it["id"])
-            it["source"] = "porntrex"
-            it["play"] = {"kind": "iframe", "url": f"https://www.porntrex.com/embed/{it['id']}", "page": it["url"]}
-            it["dredd"] = True
-            it["models"] = ["Dredd"]
-            out.append(it)
-        print(f"dredd porntrex page {page}: {len(items)} items ({len(fresh)} new, total {len(out)})", flush=True)
-        report(f"dredd porntrex page {page}: {len(items)} items, {len(fresh)} new")
-        if not items or not fresh:
-            break
-    print(f"dredd: {len(out)} Dredd XXX scenes", flush=True)
+    print(f"lane {lane['slug']}: {len(out)} scenes", flush=True)
+    report(f"lane {lane['slug']}: {len(out)} scenes")
+    return out
+
+
+def fetch_lanes():
+    out = []
+    for lane in STUDIO_LANES:
+        try:
+            out.extend(fetch_lane(lane))
+        except Exception as e:
+            print(f"  ! lane {lane['slug']} failed: {e}", flush=True)
+            report(f"lane {lane['slug']} failed: {e}")
+    print(f"lanes total: {len(out)} scenes", flush=True)
     return out
 
 
@@ -587,16 +657,45 @@ def match_originals(scenes, originals):
     return [o for o in originals if o["id"] not in used]
 
 
+def _scene_rank(s):
+    """Keep the best copy of a scene: Original match first, iframe players, longer cut."""
+    return (1 if s.get("original") else 0, 1 if s["play"]["kind"] == "iframe" else 0, s["dur"])
+
+
 def dedupe(scenes):
-    """One row per distinct scene: prefer Faphouse Original match, then iframe over mp4."""
+    """Collapse duplicate scenes: exact token key first, then near-dupes of the same runtime."""
     by_key = {}
     for s in scenes:
         key = " ".join(sorted(slug_tokens(s["title"]))) or s["id"]
         cur = by_key.get(key)
-        rank = (1 if s.get("original") else 0, 1 if s["play"]["kind"] == "iframe" else 0, s["dur"])
+        rank = _scene_rank(s)
         if cur is None or rank > cur[0]:
             by_key[key] = (rank, s)
-    return [v[1] for v in by_key.values()]
+    rows = sorted((v[1] for v in by_key.values()), key=lambda s: (0 if s.get("original") else 1, -s["dur"]))
+    kept = []
+    buckets = {}
+    removed = 0
+    for s in rows:
+        st = slug_tokens(s["title"])
+        b = int(s["dur"] // 4)
+        dup = False
+        for bb in (b - 1, b, b + 1):
+            for o, ot in buckets.get(bb, []):
+                if abs(o["dur"] - s["dur"]) > 3 or not st or not ot:
+                    continue
+                inter = len(st & ot)
+                if inter >= 3 and inter / max(1, min(len(st), len(ot))) >= 0.9:
+                    dup = True
+                    break
+            if dup:
+                break
+        if dup:
+            removed += 1
+            continue
+        buckets.setdefault(b, []).append((s, st))
+        kept.append(s)
+    report(f"dedupe: {removed} near-duplicates collapsed, {len(scenes) - len(kept)} total dropped")
+    return kept
 
 
 def main():
@@ -636,14 +735,14 @@ def main():
     except Exception as e:
         print(f"  ! sxyprn failed: {e}", flush=True)
         sxyprn = []
-    print("== dredd xxx ==", flush=True)
+    print("== studio lanes ==", flush=True)
     try:
-        dredd = fetch_dredd()
+        lanes = fetch_lanes()
     except Exception as e:
-        print(f"  ! dredd failed: {e}", flush=True)
-        dredd = []
+        print(f"  ! lanes failed: {e}", flush=True)
+        lanes = []
 
-    raw = porntrex + fullporner + noodle + dredd
+    raw = porntrex + fullporner + noodle + lanes
     # Floor: complete scenes only; Originals may be shorter if matched later, so keep >=10 min for now.
     raw = [s for s in raw if s["dur"] >= MIN_ORIGINAL_SEC]
     scenes = dedupe(raw)
@@ -692,20 +791,37 @@ def main():
     report(f"fallback hits: {len(found_scenes)}")
 
     final = []
+    dropped_comp = 0
+    seen_play = set()
     for s in scenes:
-        if s["dur"] >= MIN_FULL_SEC or (s.get("original") and s["dur"] >= MIN_ORIGINAL_SEC):
-            s["thumb"] = s.pop("thumbFh", None) or s.get("thumb", "")
-            if s["thumb"].startswith("//"):
-                s["thumb"] = "https:" + s["thumb"]
-            s["categories"] = categories_for(s["title"])
-            if s.get("dredd"):
-                if "dredd-xxx" not in s["categories"]:
-                    s["categories"].insert(0, "dredd-xxx")
-                s["models"] = ["Dredd"]
-            else:
-                s["models"] = s.get("models", [])
-            s.pop("faphouse", None) if not s.get("original") else None
-            final.append(s)
+        if s["dur"] < MIN_FULL_SEC and not (s.get("original") and s["dur"] >= MIN_ORIGINAL_SEC):
+            continue
+        if not s.get("original"):
+            if COMPILATION_RE.search(s["title"]) or s["dur"] > MAX_COMPILATION_SEC:
+                dropped_comp += 1
+                continue
+        play_url = s["play"]["url"]
+        if play_url in seen_play:
+            continue
+        seen_play.add(play_url)
+        s["thumb"] = s.pop("thumbFh", None) or s.get("thumb", "")
+        if s["thumb"].startswith("//"):
+            s["thumb"] = "https:" + s["thumb"]
+        s["categories"] = categories_for(s["title"])
+        lane = s.pop("lane", None)
+        if s.get("dredd") and not lane:
+            lane = STUDIO_LANES[0]
+        s.pop("dredd", None)
+        if lane:
+            if lane["slug"] not in s["categories"]:
+                s["categories"].insert(0, lane["slug"])
+            s["models"] = [lane["name"]]
+            s["lane"] = lane["name"]
+        else:
+            s["models"] = s.get("models", [])
+        s.pop("faphouse", None) if not s.get("original") else None
+        final.append(s)
+    report(f"dropped compilations/features: {dropped_comp}")
     final.sort(key=lambda s: (0 if s.get("original") else 1, -s["dur"]))
 
     for i, s in enumerate(final):
@@ -713,6 +829,10 @@ def main():
 
     matched_ids = {s.get("faphouse", {}).get("id") for s in final if s.get("original")}
     missing = [o for o in originals if o["id"] not in matched_ids]
+    lane_counts = {}
+    for s in final:
+        if s.get("lane"):
+            lane_counts[s["lane"]] = lane_counts.get(s["lane"], 0) + 1
 
     out = {
         "generatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -721,7 +841,8 @@ def main():
             "originalsMatched": len(originals) - len(missing),
             "scenes": len(final),
             "bySource": {k: sum(1 for s in final if s["source"] == k) for k in ("porntrex", "fullporner", "noodle")},
-            "dredd": sum(1 for s in final if s.get("dredd")),
+            "lanes": lane_counts,
+            "droppedCompilations": dropped_comp,
             "sourcesSeen": {
                 "porntrex": len(porntrex), "fullporner": len(fullporner),
                 "noodle": len(noodle), "sxyprn": len(sxyprn),
