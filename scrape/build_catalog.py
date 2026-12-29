@@ -130,6 +130,14 @@ def clean_text(s):
     return re.sub(r"\s+", " ", html.unescape(s or "")).strip()
 
 
+REPORT = []
+
+
+def report(line):
+    """Collect a run report line (written to data/scrape-report.txt at the end)."""
+    REPORT.append(line)
+
+
 def slug_tokens(title):
     t = html.unescape(title or "").lower()
     t = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", t)
@@ -195,7 +203,8 @@ def parse_porntrex_listing(body):
         m_href = re.search(r'href="(https://www\.porntrex\.com/video/[^"]+)"', b)
         m_alt = re.search(r'<img[^>]*alt="([^"]*)"', b)
         m_thumb = re.search(r'data-src="([^"]+)"', b)
-        m_dur = re.search(r'class="durations">([^<]+)<', b)
+        m_dur = re.search(r'class="durations"[^>]*>(?:<i[^>]*></i>)?\s*([^<]+)<', b)
+        m_qual = re.search(r'class="quality">([^<]+)<', b)
         if not (m_id and m_href):
             continue
         thumb = m_thumb.group(1) if m_thumb else ""
@@ -206,6 +215,7 @@ def parse_porntrex_listing(body):
             "url": m_href.group(1),
             "title": clean_text(m_alt.group(1)) if m_alt else "",
             "dur": parse_duration(m_dur.group(1) if m_dur else ""),
+            "quality": clean_text(m_qual.group(1)) if m_qual else "",
             "thumb": thumb,
         })
     return items
@@ -225,6 +235,7 @@ def fetch_porntrex():
             seen.add(it["id"])
             out.append(it)
         print(f"porntrex page {page}: {len(items)} items ({len(fresh)} new, total {len(out)})", flush=True)
+        report(f"porntrex page {page}: {len(items)} items, {len(fresh)} new")
         if not items or not fresh:
             break
     for it in out:
@@ -354,12 +365,12 @@ def fetch_sxyprn():
         if not body:
             continue
         before = len(out)
-        for m in re.finditer(r"href='/post/([0-9a-f]+)\?'[^>]*aria-label='([^']*)'", body):
+        for m in re.finditer(r"href='/post/([0-9a-f]{10,})[^']*'[^>]*aria-label='([^']*)'", body):
             pid, label = m.group(1), clean_text(m.group(2))
-            if pid in seen or not label:
+            if pid in seen or not label or label.lower().startswith("post "):
                 continue
             seen.add(pid)
-            out.append({"id": pid, "title": re.sub(r"\s+video$", "", label), "dur": 0, "tag": tag})
+            out.append({"id": pid, "title": re.sub(r"\s*video$", "", label), "dur": 0, "tag": tag})
         print(f"sxyprn {tag}: +{len(out) - before} (total {len(out)})", flush=True)
     return out
 
@@ -369,6 +380,49 @@ def fetch_sxyprn():
 def categories_for(title):
     t = " " + title.lower() + " "
     return [slug for slug, words in CATEGORY_WORDS.items() if any(w in t for w in words)]
+
+
+def title_score(a_tokens, b_tokens):
+    if not a_tokens or not b_tokens:
+        return 0.0
+    inter = len(a_tokens & b_tokens)
+    if inter < 3:
+        return 0.0
+    return inter / max(1, min(len(a_tokens), len(b_tokens)))
+
+
+def fallback_search(orig):
+    """Search porntrex/fullporner by this original's title for a full upload of it."""
+    q = re.sub(r"[^a-z0-9 ]", " ", orig["title"].lower())
+    q = " ".join(q.split()[:6])
+    if len(q) < 6:
+        return None
+    ot = slug_tokens(orig["title"])
+    body = http_get("https://www.porntrex.com/search/" + urllib.parse.quote(q) + "/", timeout=25, tries=1)
+    if body:
+        for it in parse_porntrex_listing(body):
+            score = title_score(slug_tokens(it["title"]), ot)
+            if score < 0.7:
+                continue
+            if orig["dur"] and it["dur"] and abs(orig["dur"] - it["dur"]) > 240:
+                continue
+            it.update(source="porntrex", play={
+                "kind": "iframe", "url": f"https://www.porntrex.com/embed/{it['id']}", "page": it["url"]})
+            return it
+    body = http_get("https://fullporner.com/search?q=" + urllib.parse.quote(q), timeout=25, tries=1)
+    if body:
+        for it in parse_fullporner_listing(body):
+            score = title_score(slug_tokens(it["title"]), ot)
+            if score < 0.7:
+                continue
+            if orig["dur"] and it["dur"] and abs(orig["dur"] - it["dur"]) > 240:
+                continue
+            p = fullporner_player(it["id"])
+            if not p:
+                continue
+            it.update(source="fullporner", play={"kind": "iframe", "url": p, "page": it["url"]})
+            return it
+    return None
 
 
 def match_originals(scenes, originals):
@@ -468,6 +522,32 @@ def main():
                 o["matchedTo"] = s["id"]
                 break
 
+    # Third pass: originals still missing get a title search on the source sites.
+    matched_now = {s.get("faphouse", {}).get("id") for s in scenes if s.get("original")}
+    todo = [o for o in originals if o["id"] not in matched_now][:MAX_FALLBACK_QUERIES]
+    print(f"== fallback search for {len(todo)} missing originals ==", flush=True)
+    report(f"fallback search: {len(todo)} originals")
+    found_scenes = []
+    if todo:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+            futs = {ex.submit(fallback_search, o): o for o in todo}
+            for fut in concurrent.futures.as_completed(futs):
+                o = futs[fut]
+                try:
+                    res = fut.result()
+                except Exception as e:
+                    print(f"  ! fallback {o['title']}: {e}", flush=True)
+                    continue
+                if res:
+                    res["dur"] = res["dur"] or o["dur"]
+                    found_scenes.append(res)
+                    report(f"fallback hit: {o['title']} -> {res['source']}")
+    if found_scenes:
+        raw = raw + found_scenes
+        scenes = dedupe(raw)
+        match_originals(scenes, originals)
+    report(f"fallback hits: {len(found_scenes)}")
+
     final = []
     for s in scenes:
         if s["dur"] >= MIN_FULL_SEC or (s.get("original") and s["dur"] >= MIN_ORIGINAL_SEC):
@@ -504,6 +584,10 @@ def main():
     }
     with open(os.path.join(DATA, "scenes.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
+    report("stats: " + json.dumps(out["stats"]))
+    report("missing originals: " + " | ".join(o["title"] for o in missing))
+    with open(os.path.join(DATA, "scrape-report.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(REPORT) + "\n")
     print(json.dumps(out["stats"], indent=2), flush=True)
     print(f"wrote data/scenes.json ({os.path.getsize(os.path.join(DATA, 'scenes.json')) // 1024} KB)", flush=True)
     if missing:
