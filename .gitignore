@@ -1,0 +1,4 @@
+node_modules/
+.DS_Store
+scrape/samples/
+__pycache__/
