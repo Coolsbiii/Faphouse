@@ -127,7 +127,13 @@ def parse_duration(text):
 
 
 def clean_text(s):
-    return re.sub(r"\s+", " ", html.unescape(s or "")).strip()
+    out = html.unescape(s or "")
+    for _ in range(2):  # some mirrors double-encode &amp;amp;
+        un = html.unescape(out)
+        if un == out:
+            break
+        out = un
+    return re.sub(r"\s+", " ", out).strip()
 
 
 REPORT = []
@@ -224,20 +230,23 @@ def parse_porntrex_listing(body):
 def fetch_porntrex():
     out = []
     seen = set()
-    for page in range(1, MAX_PORNTRex_PAGES + 1):
-        url = "https://www.porntrex.com/search/faphouse/" + (f"{page}/" if page > 1 else "")
-        body = http_get(url)
-        if not body:
-            break
-        items = parse_porntrex_listing(body)
-        fresh = [it for it in items if it["id"] not in seen]
-        for it in fresh:
-            seen.add(it["id"])
-            out.append(it)
-        print(f"porntrex page {page}: {len(items)} items ({len(fresh)} new, total {len(out)})", flush=True)
-        report(f"porntrex page {page}: {len(items)} items, {len(fresh)} new")
-        if not items or not fresh:
-            break
+    queries = ["faphouse", "faphouse originals", "fap house", "faphouse com"]
+    for query in queries:
+        base = "https://www.porntrex.com/search/" + urllib.parse.quote(query) + "/"
+        for page in range(1, MAX_PORNTRex_PAGES + 1):
+            url = base + (f"{page}/" if page > 1 else "")
+            body = http_get(url)
+            if not body:
+                break
+            items = parse_porntrex_listing(body)
+            fresh = [it for it in items if it["id"] not in seen]
+            for it in fresh:
+                seen.add(it["id"])
+                out.append(it)
+            print(f"porntrex '{query}' page {page}: {len(items)} items ({len(fresh)} new, total {len(out)})", flush=True)
+            report(f"porntrex '{query}' page {page}: {len(items)} items, {len(fresh)} new")
+            if not items or not fresh:
+                break
     for it in out:
         it["source"] = "porntrex"
         it["play"] = {"kind": "iframe", "url": f"https://www.porntrex.com/embed/{it['id']}", "page": it["url"]}
@@ -279,19 +288,22 @@ def fullporner_player(watch_id):
 def fetch_fullporner():
     listed = []
     seen = set()
-    for page in range(1, MAX_FULLPORNER_PAGES + 1):
-        url = "https://fullporner.com/search?q=faphouse" + (f"&p={page}" if page > 1 else "")
-        body = http_get(url)
-        if not body:
-            break
-        items = parse_fullporner_listing(body)
-        fresh = [it for it in items if it["id"] not in seen]
-        for it in fresh:
-            seen.add(it["id"])
-            listed.append(it)
-        print(f"fullporner page {page}: {len(items)} items ({len(fresh)} new, total {len(listed)})", flush=True)
-        if not items or not fresh:
-            break
+    queries = ["faphouse", "fap house", "faphouse originals"]
+    for query in queries:
+        for page in range(1, MAX_FULLPORNER_PAGES + 1):
+            url = "https://fullporner.com/search?q=" + urllib.parse.quote(query) + (f"&p={page}" if page > 1 else "")
+            body = http_get(url)
+            if not body:
+                break
+            items = parse_fullporner_listing(body)
+            fresh = [it for it in items if it["id"] not in seen]
+            for it in fresh:
+                seen.add(it["id"])
+                listed.append(it)
+            print(f"fullporner '{query}' page {page}: {len(items)} items ({len(fresh)} new, total {len(listed)})", flush=True)
+            report(f"fullporner '{query}' page {page}: {len(items)} items, {len(fresh)} new")
+            if not items or not fresh:
+                break
     # Resolve the stable player embed for every kept listing (parallel, bounded).
     keep = [it for it in listed if it["dur"] >= MIN_ORIGINAL_SEC]
     players = {}
@@ -488,11 +500,8 @@ def main():
         print(f"  ! fullporner failed: {e}", flush=True)
         fullporner = []
     print("== noodle ==", flush=True)
-    try:
-        noodle = fetch_noodle()
-    except Exception as e:
-        print(f"  ! noodle failed: {e}", flush=True)
-        noodle = []
+    # NoodleMagazine's /videofile/ endpoint 404s for guests (signed CDN only) -> not a reliable player.
+    noodle = []
     print("== sxyprn ==", flush=True)
     try:
         sxyprn = fetch_sxyprn()
@@ -579,7 +588,8 @@ def main():
             },
         },
         "originals": originals,
-        "missingOriginals": [{"id": o["id"], "title": o["title"], "dur": o["dur"], "url": o["url"]} for o in missing],
+        "missingOriginals": [{"id": o["id"], "title": o["title"], "dur": o["dur"], "url": o["url"],
+                              "thumb": o.get("thumb", ""), "models": o.get("models", [])} for o in missing],
         "scenes": final,
     }
     with open(os.path.join(DATA, "scenes.json"), "w", encoding="utf-8") as f:

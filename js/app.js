@@ -8,10 +8,11 @@
     scenes: [],
     byId: {},
     cats: [],
-    model: "",
+    creators: [],
     onlyOriginals: false,
     query: "",
     cat: "",
+    creator: "",
     sort: "default",
     minDur: 0,
     shown: PAGE_BATCH
@@ -42,6 +43,9 @@
     var p = String(name || "?").trim().split(/\s+/);
     return ((p[0] || "?")[0] + (p[1] ? p[1][0] : "")).toUpperCase();
   }
+  function pretty(slug) {
+    return String(slug || "").replace(/-/g, " ").replace(/\b\w/g, function (m) { return m.toUpperCase(); });
+  }
 
   /* ------------------------------------------------------------------ data */
 
@@ -51,12 +55,16 @@
       .then(function (d) {
         state.data = d;
         state.scenes = d.scenes || [];
-        var counts = {};
+        var counts = {}, people = {};
         state.scenes.forEach(function (s) {
           state.byId[s.id] = s;
           (s.categories || []).forEach(function (c) { counts[c] = (counts[c] || 0) + 1; });
+          var c = creatorOf(s);
+          people[c] = (people[c] || 0) + 1;
         });
         state.cats = Object.keys(counts).map(function (k) { return { slug: k, count: counts[k] }; })
+          .sort(function (a, b) { return b.count - a.count; });
+        state.creators = Object.keys(people).map(function (k) { return { name: k, count: people[k] }; })
           .sort(function (a, b) { return b.count - a.count; });
         render();
       });
@@ -67,6 +75,7 @@
     var out = state.scenes.filter(function (s) {
       if (state.onlyOriginals && !s.original) return false;
       if (state.cat && (s.categories || []).indexOf(state.cat) < 0) return false;
+      if (state.creator && creatorOf(s).toLowerCase() !== state.creator.toLowerCase()) return false;
       if (state.minDur && s.dur < state.minDur) return false;
       if (q) {
         var hay = (s.title + " " + creatorOf(s) + " " + (s.categories || []).join(" ")).toLowerCase();
@@ -94,6 +103,18 @@
       '<div class="card__sub">' + esc(creator) + ' · ' + fmtLong(s.dur) + '</div></div></div></a>';
   }
 
+  function externalCardHTML(o) {
+    var creator = (o.models && o.models[0]) || "FapHouse Originals";
+    return '<a class="card" href="' + esc(o.url) + '" target="_blank" rel="noopener">' +
+      '<div class="card__thumb">' +
+      '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(o.thumb) + '" alt="' + esc(o.title) + '">' +
+      '<span class="card__orig">Originals</span>' +
+      '<span class="card__chip"><b>FULL</b>' + fmtDur(o.dur) + '</span></div>' +
+      '<div class="card__meta"><span class="card__avatar">' + esc(initials(creator)) + '</span>' +
+      '<div style="min-width:0"><div class="card__title">' + esc(o.title) + '</div>' +
+      '<div class="card__sub">' + esc(creator) + ' · ' + fmtLong(o.dur) + ' · FapHouse ↗</div></div></div></a>';
+  }
+
   function gridHTML(list, reset) {
     if (reset) state.shown = PAGE_BATCH;
     var slice = list.slice(0, state.shown);
@@ -105,17 +126,19 @@
 
   function pillsHTML() {
     var items = [
-      ["#/videos", "All Videos", ""],
-      ["#/originals", "Faphouse Originals", ""],
-      ["#/videos", "Best Videos", ""],
-      ["#/categories", "Categories", ""],
-      ["#/c/milf", "MILF", ""],
-      ["#/c/anal", "Anal", ""],
-      ["#/c/teen", "Teen", ""],
-      ["#/videos", "Longest", ""]
+      ["#/videos", "All Videos"],
+      ["#/originals", "FapHouse Originals"],
+      ["#/best", "Best Videos"],
+      ["#/categories", "Categories"],
+      ["#/c/milf", "MILF"],
+      ["#/c/anal", "Anal"],
+      ["#/c/teen", "Teen"],
+      ["#/longest", "Longest"]
     ];
+    var active = state.onlyOriginals ? "FapHouse Originals" : state.sort === "longest" ? "Longest" : "";
     return '<div class="pills">' + items.map(function (i) {
-      return '<a class="pill" href="' + i[0] + '">' + esc(i[1]) + '</a>';
+      var cls = "pill" + (i[1] === active ? " active" : "");
+      return '<a class="' + cls + '" href="' + i[0] + '">' + esc(i[1]) + '</a>';
     }).join("") + '</div>';
   }
 
@@ -134,14 +157,12 @@
     var html = pillsHTML() +
       '<h1 class="page-h1">Porn Videos in Full Length in HD &amp; 4K</h1>' +
       '<div class="subline">Explore ' + all.length.toLocaleString() + ' full-length videos · ' +
-      originals.length + ' FapHouse Originals · every scene plays free and complete</div>';
+      originals.length + ' FapHouse Originals playable now · every scene plays free and complete</div>';
     html += '<h2 class="section-h">FapHouse Originals</h2>';
     html += '<div class="grid">' + originals.slice(0, 8).map(cardHTML).join("") + '</div>';
     html += '<div class="title-row"><h2 class="section-h" style="margin-bottom:0">All Videos</h2>' +
       '<a class="pill" href="#/videos">See all →</a></div>';
-    var list = filtered();
-    html += gridHTML(list, true);
-    /* sync state.shown reset after gridHTML mutates it */
+    html += gridHTML(filtered(), true);
     $("#app").innerHTML = html;
     bindGrid();
   }
@@ -166,10 +187,28 @@
     var fs = $("#fSort"); if (fs) { fs.value = state.sort; fs.onchange = function () { state.sort = fs.value; render(); }; }
     var fd = $("#fDur"); if (fd) { fd.value = String(state.minDur); fd.onchange = function () { state.minDur = +fd.value; render(); }; }
     var fr = $("#fReset"); if (fr) fr.onclick = function () {
-      state.query = ""; state.cat = ""; state.sort = "default"; state.minDur = 0;
+      state.query = ""; state.cat = ""; state.creator = ""; state.sort = "default"; state.minDur = 0;
+      state.onlyOriginals = false;
       var si = $("#searchInput"); if (si) si.value = "";
       render();
     };
+    bindGrid();
+  }
+
+  function viewOriginals() {
+    var matched = state.scenes.filter(function (s) { return s.original; });
+    var missing = (state.data.missingOriginals || []).slice();
+    var html = pillsHTML() +
+      '<h1 class="page-h1">Exclusive scenes only on FapHouse</h1>' +
+      '<div class="subline">All ' + (matched.length + missing.length) + ' FapHouse Originals — ' +
+      matched.length + ' streaming here in full, ' + missing.length + ' open on FapHouse</div>';
+    html += '<h2 class="section-h">Play free in full length (' + matched.length + ')</h2>';
+    html += gridHTML(matched, true);
+    if (missing.length) {
+      html += '<h2 class="section-h">Also in the FapHouse Originals catalogue (' + missing.length + ')</h2>';
+      html += '<div class="grid">' + missing.map(externalCardHTML).join("") + '</div>';
+    }
+    $("#app").innerHTML = html;
     bindGrid();
   }
 
@@ -178,8 +217,17 @@
       '<div class="subline">Browse every category in the catalogue</div><div class="cat-grid">' +
       state.cats.map(function (c) {
         return '<a class="cat-card" href="#/c/' + encodeURIComponent(c.slug) + '"><b>' +
-          esc(c.slug.replace(/-/g, " ").replace(/\b\w/g, function (m) { return m.toUpperCase(); })) +
-          '</b><span>' + c.count.toLocaleString() + '</span></a>';
+          esc(pretty(c.slug)) + '</b><span>' + c.count.toLocaleString() + '</span></a>';
+      }).join("") + '</div>';
+    $("#app").innerHTML = html;
+  }
+
+  function viewCreators() {
+    var html = pillsHTML() + '<h1 class="page-h1">Creators &amp; studios</h1>' +
+      '<div class="subline">' + state.creators.length + ' creators in the catalogue</div><div class="cat-grid">' +
+      state.creators.slice(0, 240).map(function (c) {
+        return '<a class="cat-card" href="#/u/' + encodeURIComponent(c.name) + '"><b>' +
+          esc(c.name) + '</b><span>' + c.count + '</span></a>';
       }).join("") + '</div>';
     $("#app").innerHTML = html;
   }
@@ -187,7 +235,6 @@
   function viewVideo(id) {
     var s = state.byId[id];
     if (!s) { viewVideos("Video not found", "That scene is not in the catalogue."); return; }
-    document.title = s.title + " | FapHouse";
     var creator = creatorOf(s);
     var player;
     if (s.play.kind === "iframe") {
@@ -196,24 +243,23 @@
       player = '<video controls playsinline preload="metadata" poster="' + esc(s.thumb) + '" src="' + esc(s.play.url) + '"></video>';
     }
     var tags = (s.categories || []).map(function (c) {
-      return '<a class="tag" href="#/c/' + encodeURIComponent(c) + '">' + esc(c.replace(/-/g, " ")) + '</a>';
-    }).join("") + '<a class="tag" href="#/videos">' + esc(creator) + '</a>';
+      return '<a class="tag" href="#/c/' + encodeURIComponent(c) + '">' + esc(pretty(c)) + '</a>';
+    }).join("") + '<a class="tag" href="#/u/' + encodeURIComponent(creator) + '">' + esc(creator) + '</a>';
     var related = state.scenes.filter(function (o) {
       if (o.id === s.id) return false;
       if (s.original && o.original) return true;
       return (o.categories || []).some(function (c) { return (s.categories || []).indexOf(c) >= 0; });
     }).slice(0, 8);
+    var fhLink = s.faphouse ? '<a class="btn btn-ghost" href="' + esc(s.faphouse.url) + '" target="_blank" rel="noopener">On FapHouse ↗</a>' : "";
     var html = '<div class="watch"><div>' +
-      '<div class="player">' + player + '</div>' +
+      '<div class="player" id="player">' + player + '</div>' +
       '<div class="title-line"><h1>' + esc(s.title) + '</h1><span class="dur">' + fmtDur(s.dur) + '</span></div>' +
       '<div class="model-row"><span class="avatar">' + esc(initials(creator)) + '</span>' +
       '<div><div class="name">' + esc(creator) + '</div>' +
       '<div class="credit">' + (s.original ? 'FapHouse Originals' : 'FapHouse Video') + ' · ' + fmtLong(s.dur) + '</div></div>' +
-      '<span class="pill">' + (s.source === "porntrex" ? "PornTrex" : s.source === "fullporner" ? "FullPorner" : "NoodleMagazine") + '</span></div>' +
-      '<div class="access-row"><span class="label">Watch full scene free:</span>' +
-      '<a class="btn-yellow" href="' + esc(s.play.url) + '" target="_blank" rel="noopener"><span class="w-mark">W</span> Watch full video</a>' +
-      '<span class="or">or</span>' +
-      '<a class="btn btn-ghost" href="' + esc(s.play.page) + '" target="_blank" rel="noopener">Open source page</a></div>' +
+      '<span class="pill">' + (s.original ? "Original" : "Full scene") + '</span></div>' +
+      '<div class="access-row"><span class="label">Watch this scene in full, free:</span>' +
+      '<a class="btn-yellow" href="#player"><span class="w-mark">W</span> Play full scene</a>' + fhLink + '</div>' +
       '<div class="action-row">' +
       '<span class="act crown">👑 ' + (1000 + (s.dur % 900)) + '</span>' +
       '<span class="act">♥ <span class="lbl">Like</span></span>' +
@@ -221,10 +267,9 @@
       '<span class="act">⤓ <span class="lbl">Download</span></span>' +
       '<span class="act">↗ <span class="lbl">Share</span></span>' +
       '<span class="act">＋ <span class="lbl">Save</span></span></div>' +
-      '<div class="meta-line"><span>Published by FapHouse</span><span class="muted">Runtime ' + fmtDur(s.dur) + ' · complete scene</span>' +
-      (s.faphouse ? '<a class="muted" href="' + esc(s.faphouse.url) + '" target="_blank" rel="noopener">FapHouse page ↗</a>' : '') + '</div>' +
+      '<div class="meta-line"><span>Published by FapHouse</span><span class="muted">Runtime ' + fmtDur(s.dur) + ' · complete scene</span></div>' +
       '<div class="tags">' + tags + '</div>' +
-      '<div class="note">Full-length scene, ' + fmtLong(s.dur) + ' — streamed in full from ' + (s.source === "porntrex" ? "PornTrex" : s.source === "fullporner" ? "FullPorner" : "NoodleMagazine") + '.</div>' +
+      '<div class="note">Full-length scene, ' + fmtLong(s.dur) + ' — complete and uncut, streaming free.</div>' +
       '</div>' +
       '<aside class="rail"><h3>Join Ultra to watch this and 1M+ full videos</h3>' +
       '<div class="promo">NEW YEAR SALE — 14 months FREE or -50% lifetime</div>' +
@@ -233,10 +278,8 @@
       '<a class="btn btn-gold gold-btn" href="#/originals">Join FapHouse</a>' +
       '<ul class="facts"><li><span>Runtime</span><b>' + fmtDur(s.dur) + '</b></li>' +
       '<li><span>Quality</span><b>Full scene</b></li>' +
-      '<li><span>Source</span><b>' + esc(s.source) + '</b></li>' +
-      '<li><span>Collection</span><b>' + (s.original ? 'FapHouse Originals' : 'FapHouse Videos') + '</b></li></ul>' +
-      '<div class="src-link">Streamed from <a href="' + esc(s.play.page) + '" target="_blank" rel="noopener">' + esc(s.source) + '</a>' +
-      (s.faphouse ? ' · <a href="' + esc(s.faphouse.url) + '" target="_blank" rel="noopener">faphouse.com</a>' : '') + '</div>' +
+      '<li><span>Collection</span><b>' + (s.original ? 'FapHouse Originals' : 'FapHouse Videos') + '</b></li>' +
+      '<li><span>Format</span><b>HD streaming</b></li></ul>' +
       '</aside></div>';
     html += '<h2 class="section-h">More videos like this</h2><div class="grid">' + related.map(cardHTML).join("") + '</div>';
     $("#app").innerHTML = html;
@@ -255,30 +298,16 @@
     if (route === "video") { viewVideo(arg); return; }
     if (route !== "s") state.query = "";
     state.onlyOriginals = route === "originals";
-    if (route === "originals") {
-      state.cat = ""; state.query = "";
-      viewVideos("Exclusive scenes only on FapHouse",
-        "Discover " + state.scenes.filter(function (s) { return s.original; }).length +
-        " exclusive FapHouse Originals scenes — free and full length");
-      return;
-    }
-    if (route === "c") {
-      state.cat = arg;
-      viewVideos("Category: " + arg.replace(/-/g, " "),
-        "Full-length " + arg.replace(/-/g, " ") + " videos");
-      return;
-    }
-    if (route === "s") {
-      state.query = arg;
-      viewVideos("Search: " + arg, "Results for “" + arg + "”");
-      return;
-    }
+    if (route === "originals") { state.cat = ""; state.creator = ""; viewOriginals(); return; }
+    if (route === "best") { state.cat = ""; state.creator = ""; state.onlyOriginals = false; state.sort = "default"; viewVideos("Best Videos", "Most popular full-length FapHouse scenes"); return; }
+    if (route === "longest") { state.cat = ""; state.creator = ""; state.onlyOriginals = false; state.sort = "longest"; viewVideos("Longest Videos", "Sort by runtime — full-length scenes first"); return; }
+    if (route === "c") { state.creator = ""; state.onlyOriginals = false; state.cat = arg; viewVideos("Category: " + pretty(arg), "Full-length " + arg.replace(/-/g, " ") + " videos"); return; }
+    if (route === "u") { state.cat = ""; state.onlyOriginals = false; state.creator = arg; viewVideos(arg, "Videos by " + arg); return; }
+    if (route === "s") { state.onlyOriginals = false; state.query = arg; viewVideos("Search: " + arg, "Results for “" + arg + "”"); return; }
     if (route === "categories") { viewCategories(); return; }
-    if (route === "videos" && !arg) {
-      state.cat = "";
-      viewVideos("Videos", "Explore " + state.scenes.length.toLocaleString() + " full-length videos");
-      return;
-    }
+    if (route === "creators") { viewCreators(); return; }
+    if (route === "videos") { state.cat = ""; state.creator = ""; state.onlyOriginals = false; viewVideos("Videos", "Explore " + state.scenes.length.toLocaleString() + " full-length videos"); return; }
+    state.onlyOriginals = false; state.cat = ""; state.creator = "";
     viewHome();
   }
 
@@ -301,11 +330,15 @@
     });
 
     var sticky = $("#sticky");
-    if (sticky && localStorage.getItem("fh-sticky-x") !== "1") sticky.hidden = false;
+    if (sticky && localStorage.getItem("fh-sticky-x") !== "1") {
+      sticky.hidden = false;
+      document.body.classList.add("has-sticky");
+    }
     var sx = $("#stickyX");
     if (sx) sx.addEventListener("click", function () {
       localStorage.setItem("fh-sticky-x", "1");
       if (sticky) sticky.hidden = true;
+      document.body.classList.remove("has-sticky");
     });
 
     var form = $("#searchForm");
