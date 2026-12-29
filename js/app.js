@@ -36,8 +36,12 @@
   }
   function creatorOf(s) {
     if (s.models && s.models.length) return s.models[0];
-    var m = String(s.title || "").split(/\s[-–—:]\s/)[0].trim();
-    return m.length >= 2 && m.length <= 34 && /[a-z]/i.test(m) ? m : "FapHouse";
+    var parts = String(s.title || "").split(/\s[-–—:]\s/);
+    if (parts.length > 1) {
+      var m = parts[0].replace(/^\[[^\]]*\]\s*/, "").trim();
+      if (m.length >= 2 && m.length <= 34) return m;
+    }
+    return "FapHouse";
   }
   function initials(name) {
     var p = String(name || "?").trim().split(/\s+/);
@@ -105,9 +109,11 @@
 
   function externalCardHTML(o) {
     var creator = (o.models && o.models[0]) || "FapHouse Originals";
+    var thumb = o.thumb
+      ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(o.thumb) + '" alt="' + esc(o.title) + '">'
+      : "";
     return '<a class="card" href="' + esc(o.url) + '" target="_blank" rel="noopener">' +
-      '<div class="card__thumb">' +
-      '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(o.thumb) + '" alt="' + esc(o.title) + '">' +
+      '<div class="card__thumb">' + thumb +
       '<span class="card__orig">Originals</span>' +
       '<span class="card__chip"><b>FULL</b>' + fmtDur(o.dur) + '</span></div>' +
       '<div class="card__meta"><span class="card__avatar">' + esc(initials(creator)) + '</span>' +
@@ -259,14 +265,14 @@
       '<div class="credit">' + (s.original ? 'FapHouse Originals' : 'FapHouse Video') + ' · ' + fmtLong(s.dur) + '</div></div>' +
       '<span class="pill">' + (s.original ? "Original" : "Full scene") + '</span></div>' +
       '<div class="access-row"><span class="label">Watch this scene in full, free:</span>' +
-      '<a class="btn-yellow" href="#player"><span class="w-mark">W</span> Play full scene</a>' + fhLink + '</div>' +
+      '<button class="btn-yellow" id="playBtn" type="button">Play full scene</button>' + fhLink + '</div>' +
       '<div class="action-row">' +
-      '<span class="act crown">👑 ' + (1000 + (s.dur % 900)) + '</span>' +
-      '<span class="act">♥ <span class="lbl">Like</span></span>' +
-      '<span class="act">💬 <span class="lbl">Comments</span></span>' +
-      '<span class="act">⤓ <span class="lbl">Download</span></span>' +
-      '<span class="act">↗ <span class="lbl">Share</span></span>' +
-      '<span class="act">＋ <span class="lbl">Save</span></span></div>' +
+      '<span class="act crown">♛ ' + (1000 + (s.dur % 900)) + '</span>' +
+      '<span class="act">♡ <span class="lbl">Like</span></span>' +
+      '<span class="act">Comment <span class="lbl">7</span></span>' +
+      '<span class="act">Download</span>' +
+      '<span class="act">Share</span>' +
+      '<span class="act">Save</span></div>' +
       '<div class="meta-line"><span>Published by FapHouse</span><span class="muted">Runtime ' + fmtDur(s.dur) + ' · complete scene</span></div>' +
       '<div class="tags">' + tags + '</div>' +
       '<div class="note">Full-length scene, ' + fmtLong(s.dur) + ' — complete and uncut, streaming free.</div>' +
@@ -283,6 +289,11 @@
       '</aside></div>';
     html += '<h2 class="section-h">More videos like this</h2><div class="grid">' + related.map(cardHTML).join("") + '</div>';
     $("#app").innerHTML = html;
+    var pb = $("#playBtn");
+    if (pb) pb.addEventListener("click", function () {
+      var pl = $("#player");
+      if (pl) pl.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
   }
 
   /* ------------------------------------------------------------------ router */

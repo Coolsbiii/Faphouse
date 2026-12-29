@@ -270,6 +270,8 @@ def fetch_porntrex():
             if not body:
                 break
             items = parse_porntrex_listing(body)
+            if query != "faphouse":  # extra queries match noise ("house", "com"); keep only FapHouse uploads
+                items = [it for it in items if "fap" in it["title"].lower()]
             fresh = [it for it in items if it["id"] not in seen]
             for it in fresh:
                 seen.add(it["id"])
@@ -296,12 +298,14 @@ def parse_fullporner_listing(body):
         m_img = re.search(r'data-src="([^"]+)"', b)
         m_title = re.search(r'class="video-title">\s*<a[^>]*>([^<]+)</a>', b) or re.search(r'<img[^>]*alt="([^"]*)"', b)
         m_dur = re.search(r'<div class="time">([^<]+)</div>', b)
+        m_tag = re.search(r'class="video-view">\s*(?:<[^>]+>\s*)*([^<]+)<', b)
         items.append({
             "id": m_link.group(1),
             "url": f"https://fullporner.com/watch/{m_link.group(1)}",
             "title": clean_text(m_title.group(1)) if m_title else "",
             "dur": parse_duration(m_dur.group(1) if m_dur else ""),
             "thumb": m_img.group(1) if m_img else "",
+            "tag": clean_text(m_tag.group(1)) if m_tag else "",
         })
     return items
 
@@ -327,6 +331,8 @@ def fetch_fullporner():
             if not body:
                 break
             items = parse_fullporner_listing(body)
+            if query != "faphouse":  # keep only FapHouse-tagged uploads from the extra queries
+                items = [it for it in items if "fap" in (it.get("tag", "") + " " + it["title"]).lower()]
             fresh = [it for it in items if it["id"] not in seen]
             for it in fresh:
                 seen.add(it["id"])
