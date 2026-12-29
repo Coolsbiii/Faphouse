@@ -261,23 +261,31 @@ def parse_porntrex_listing(body):
 def fetch_porntrex():
     out = []
     seen = set()
-    queries = ["faphouse", "faphouse originals", "fap house", "faphouse com"]
-    for query in queries:
-        base = "https://www.porntrex.com/search/" + urllib.parse.quote(query) + "/"
+    # Search hits its cap early; the FapHouse tag and channel listings carry the rest.
+    sources = [
+        ("search:faphouse", "https://www.porntrex.com/search/faphouse/", False),
+        ("tag:faphouse", "https://www.porntrex.com/tags/faphouse/", False),
+        ("tag:faphouse:30+", "https://www.porntrex.com/tags/faphouse/thirty-all-min/", False),
+        ("channel:faphouse", "https://www.porntrex.com/channels/faphouse/", False),
+        ("search:faphouse originals", "https://www.porntrex.com/search/faphouse%20originals/", True),
+        ("search:fap house", "https://www.porntrex.com/search/fap%20house/", True),
+        ("search:faphouse com", "https://www.porntrex.com/search/faphouse%20com/", True),
+    ]
+    for label, base, strict in sources:
         for page in range(1, MAX_PORNTRex_PAGES + 1):
             url = base + (f"{page}/" if page > 1 else "")
             body = http_get(url)
             if not body:
                 break
             items = parse_porntrex_listing(body)
-            if query != "faphouse":  # extra queries match noise ("house", "com"); keep only FapHouse uploads
+            if strict:  # extra queries match noise ("house", "com"); keep only FapHouse uploads
                 items = [it for it in items if "fap" in it["title"].lower()]
             fresh = [it for it in items if it["id"] not in seen]
             for it in fresh:
                 seen.add(it["id"])
                 out.append(it)
-            print(f"porntrex '{query}' page {page}: {len(items)} items ({len(fresh)} new, total {len(out)})", flush=True)
-            report(f"porntrex '{query}' page {page}: {len(items)} items, {len(fresh)} new")
+            print(f"porntrex {label} page {page}: {len(items)} items ({len(fresh)} new, total {len(out)})", flush=True)
+            report(f"porntrex {label} page {page}: {len(items)} items, {len(fresh)} new")
             if not items or not fresh:
                 break
     for it in out:
