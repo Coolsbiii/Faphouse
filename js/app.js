@@ -95,12 +95,18 @@
 
   /* ------------------------------------------------------------------ views */
 
+  function thumbImg(src, alt) {
+    if (!src) return "";
+    return '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(src) + '" alt="' + esc(alt) +
+      '" onerror="this.style.display=\'none\'">';
+  }
+
   function cardHTML(s) {
     var creator = creatorOf(s);
     var orig = s.original ? '<span class="card__orig">Originals</span>' : "";
     return '<a class="card" href="#/video/' + encodeURIComponent(s.id) + '">' +
       '<div class="card__thumb">' +
-      '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(s.thumb) + '" alt="' + esc(s.title) + '">' +
+      thumbImg(s.thumb, s.title) +
       orig + '<span class="card__chip"><b>FULL</b>' + fmtDur(s.dur) + '</span></div>' +
       '<div class="card__meta"><span class="card__avatar">' + esc(initials(creator)) + '</span>' +
       '<div style="min-width:0"><div class="card__title">' + esc(s.title) + '</div>' +
@@ -109,9 +115,7 @@
 
   function externalCardHTML(o) {
     var creator = (o.models && o.models[0]) || "FapHouse Originals";
-    var thumb = o.thumb
-      ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(o.thumb) + '" alt="' + esc(o.title) + '">'
-      : "";
+    var thumb = thumbImg(o.thumb, o.title);
     return '<a class="card" href="' + esc(o.url) + '" target="_blank" rel="noopener">' +
       '<div class="card__thumb">' + thumb +
       '<span class="card__orig">Originals</span>' +
